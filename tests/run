@@ -8,5 +8,8 @@ groups=("test_paper_wall.Formats"
         "test_paper_wall.Points" "test_sync.Work")
 for g in "${groups[@]}"; do python3 -m unittest $g > "$logs/${#pids[@]}" 2>&1 & pids+=($!); done
 bad=0
-for i in "${!pids[@]}"; do wait "${pids[$i]}" || { bad=1; cat "$logs/$i"; }; tail -n 3 "$logs/$i" | tr '\n' ' '; echo; done
+note() {  # on GitHub, show failures on the run page too
+  [ -z "$GITHUB_ACTIONS" ] || echo "::error::$(grep -v '^  File "/usr' "$1" | tail -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+}
+for i in "${!pids[@]}"; do wait "${pids[$i]}" || { bad=1; cat "$logs/$i"; note "$logs/$i"; }; tail -n 3 "$logs/$i" | tr '\n' ' '; echo; done
 rm -rf "$logs"; exit $bad
