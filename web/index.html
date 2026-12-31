@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>Paper Wall</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='4' height='12' rx='1' fill='%23a5673f'/%3E%3Crect x='6' y='2' width='4' height='12' rx='1' fill='%23a5673f'/%3E%3Crect x='11' y='2' width='4' height='12' rx='1' fill='%23a5673f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div id="search">
+    <span data-icon="search"></span>
+    <input id="q" type="search" aria-label="Search all documents" title="Search all documents ( / )" autocomplete="off" spellcheck="false">
+    <ul id="results" aria-label="Search results" hidden></ul>
+  </div>
+  <div class="spacer"></div>
+  <span id="save" role="status" aria-live="polite"></span>
+  <button id="sync" class="icon" data-icon="sync" aria-label="Sync" title="Sync" hidden></button>
+  <button id="pct" title="Reset zoom to 100% (0)" aria-label="Reset zoom to 100%">100%</button>
+  <button id="fit" class="icon" data-icon="fit" aria-label="Fit everything" title="Fit everything (Shift+1)"></button>
+  <button id="arrange" class="icon" data-icon="arrange" aria-label="Default arrangement" title="Default arrangement"></button>
+  <button id="showHidden" class="icon" data-icon="eye" aria-label="Show hidden documents" title="Show hidden documents" aria-pressed="false" hidden></button>
+  <button id="addBtn" class="icon" data-icon="folderPlus" aria-label="Sources" title="Sources" aria-expanded="false"></button>
+  <div id="sources" class="pop" hidden>
+    <form id="addForm">
+      <input id="path" aria-label="Path of a file or folder" title="Path of a file or folder" placeholder="~/…" autocomplete="off" spellcheck="false">
+      <button class="icon" data-icon="plus" aria-label="Add source" title="Add source"></button>
+    </form>
+    <p id="addError" class="error" role="alert" hidden></p>
+    <ul id="sourceList"></ul>
+  </div>
+</header>
+<main>
+  <div id="wall" aria-label="Wall"><div id="world"><div id="ghost" hidden></div></div></div>
+  <button id="empty" class="icon big" data-icon="folderPlus" aria-label="Add a source" title="Add a source" hidden></button>
+  <aside id="reader" aria-label="Reader" hidden>
+    <div class="reader-bar">
+      <span id="readerTitle"></span>
+      <span id="readerPage" class="muted"></span>
+      <a id="readerFile" class="icon" data-icon="external" aria-label="Open original" title="Open original" target="_blank" rel="noopener"></a>
+      <button id="readerClose" class="icon" data-icon="x" aria-label="Close reader" title="Close (Esc)"></button>
+    </div>
+    <div class="reader-body">
+      <nav id="thumbs" aria-label="Pages"></nav>
+      <div id="pages" tabindex="0"></div>
+    </div>
+  </aside>
+</main>
+<dialog id="editor" aria-label="Clip editor">
+  <div class="tools" role="toolbar" aria-label="Drawing tools">
+    <button class="icon" data-tool="pen" data-icon="pen" aria-label="Pen" title="Pen (P)"></button>
+    <button class="icon" data-tool="hi" data-icon="highlighter" aria-label="Highlighter" title="Highlighter (H)"></button>
+    <button class="icon" data-tool="text" data-icon="text" aria-label="Text" title="Text (T)"></button>
+    <button class="icon" data-tool="erase" data-icon="eraser" aria-label="Eraser" title="Eraser (E)"></button>
+    <span class="sep"></span>
+    <span id="swatches"></span>
+    <span class="sep"></span>
+    <button id="undo" class="icon" data-icon="undo" aria-label="Undo" title="Undo (⌘Z)"></button>
+    <span class="spacer"></span>
+    <button id="edPage" class="chip" aria-label="Open source page" title="Open source page"></button>
+    <button id="edClose" class="icon" data-icon="x" aria-label="Close editor" title="Close (Esc)"></button>
+  </div>
+  <div id="edArea"><div id="stage"></div></div>
+  <input id="edCaption" class="caption" aria-label="Caption" title="Caption">
+</dialog>
+<div id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

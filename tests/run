@@ -1,0 +1,12 @@
+#!/bin/bash
+# The whole suite, in independent groups side by side: each test has its own folders and port.
+cd "$(dirname "$0")" || exit 1
+logs=$(mktemp -d); pids=()
+groups=("test_paper_wall.Formats"
+        "test_paper_wall.Units test_paper_wall.Quotes test_sync.Merge test_sync.Trouble"
+        "test_paper_wall.Sources test_paper_wall.Security test_paper_wall.State test_paper_wall.Regressions test_paper_wall.Launcher"
+        "test_paper_wall.Points" "test_sync.Work")
+for g in "${groups[@]}"; do python3 -m unittest $g > "$logs/${#pids[@]}" 2>&1 & pids+=($!); done
+bad=0
+for i in "${!pids[@]}"; do wait "${pids[$i]}" || { bad=1; cat "$logs/$i"; }; tail -n 3 "$logs/$i" | tr '\n' ' '; echo; done
+rm -rf "$logs"; exit $bad

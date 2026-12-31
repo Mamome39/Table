@@ -1,0 +1,18 @@
+name: linux
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        office: [with-libreoffice, without-libreoffice]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends poppler-utils imagemagick
+      - if: matrix.office == 'with-libreoffice'
+        run: sudo apt-get install -yq --no-install-recommends libreoffice-writer-nogui
+      - run: tests/run

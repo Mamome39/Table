@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Launcher: wall | wall add PATH... | wall sync [ADDRESS|off] | wall stop"""
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.realpath(__file__))
+SERVER = os.path.join(ROOT, "server.py")
+DATA = os.path.abspath(os.path.expanduser(os.environ.get("PAPER_WALL_DATA") or os.path.join(ROOT, "data")))
+PORT = int(os.environ.get("PAPER_WALL_PORT") or 8770)
+URL = f"http://127.0.0.1:{PORT}"
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def our_pid():
+    """Pid of the server for this data folder, only if it really is our server.py."""
+    try:
+        with open(os.path.join(DATA, "server.pid")) as f:
+            pid = int(json.load(f)["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    cmd = subprocess.run([shutil.which("ps") or "/bin/ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return pid if pid > 1 and SERVER in cmd else None
+
+
+def answering():
+    try:
+        with opener.open(URL + "/api/rev", timeout=3) as r:
+            return "rev" in json.load(r)
+    except (OSError, ValueError):
+        return False
+
+
+def start():
+    if our_pid() and answering():
+        return
+    if answering():
+        sys.exit(f"wall: port {PORT} is taken by a Paper Wall using another data folder.")
+    os.makedirs(DATA, exist_ok=True)
+    logfile = os.path.join(DATA, "server.log")
+    env = dict(os.environ, PATH=os.environ.get("PATH", "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin")
+    if not shutil.which("pdftoppm", path=env["PATH"]):
+        sys.exit("wall: poppler is missing. Install it with: " +
+                 ("brew install poppler" if sys.platform == "darwin" else "sudo apt install poppler-utils"))
+    with open(logfile, "ab") as out:
+        p = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                             cwd=ROOT, env=env, start_new_session=True)
+    for _ in range(150):
+        if answering() and our_pid():
+            return
+        if p.poll() is not None:
+            break
+        time.sleep(0.1)
+    sys.exit(f"wall: the server did not start. See {logfile}")
+
+
+def add(paths):
+    start()
+    failed = False
+    for path in paths:
+        full = os.path.abspath(os.path.expanduser(path))  # keeps symlinks as given
+        req = urllib.request.Request(URL + "/api/sources", json.dumps({"path": full}).encode(),
+                                     {"Content-Type": "application/json"})
+        try:
+            opener.open(req, timeout=600).close()
+            print("added", full)
+        except urllib.error.HTTPError as e:
+            failed = True
+            print("wall:", json.load(e).get("error", e.reason), file=sys.stderr)
+    sys.exit(1 if failed else 0)
+
+
+def sync(args):
+    start()
+    body = {"url": None if args[0] == "off" else args[0]} if args else {}
+    if body.get("url") and os.path.isdir(os.path.expanduser(body["url"])):
+        body["url"] = os.path.abspath(os.path.expanduser(body["url"]))
+    req = urllib.request.Request(URL + "/api/sync", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        opener.open(req, timeout=300).close()
+    except urllib.error.HTTPError as e:
+        sys.exit("wall: " + json.load(e).get("error", e.reason))
+    if args and args[0] == "off":
+        return print("Syncing is off on this machine. The repository is unchanged.")
+    print("syncing...", flush=True)
+    while True:
+        with opener.open(URL + "/api/rev", timeout=30) as r:
+            s = json.load(r)["sync"]
+        if s["state"] != "running":
+            break
+        time.sleep(0.5)
+    if s["state"] == "error":
+        sys.exit("wall: " + s["error"])
+    print("in sync")
+    for name in s["too_big"]:
+        print("too large to sync:", name)
+
+
+def stop():
+    pid = our_pid()
+    if not pid:
+        print("Paper Wall is not running.")
+        return
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(100):
+        if not our_pid():
+            break
+        time.sleep(0.1)
+    print("stopped" if not our_pid() else f"wall: process {pid} has not exited yet")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        start()
+        print(URL + "/")
+        if not os.environ.get("PAPER_WALL_NO_OPEN"):
+            opener_cmd = "/usr/bin/open" if sys.platform == "darwin" else shutil.which("xdg-open")
+            if opener_cmd:
+                subprocess.run([opener_cmd, URL + "/"], stderr=subprocess.DEVNULL)
+    elif args[0] == "add" and len(args) > 1:
+        add(args[1:])
+    elif args[0] == "sync" and len(args) <= 2:
+        sync(args[1:])
+    elif args == ["stop"]:
+        stop()
+    else:
+        sys.exit("usage: wall | wall add PATH... | wall sync [ADDRESS|off] | wall stop")
+
+
+if __name__ == "__main__":
+    main()
