@@ -12,7 +12,8 @@ const ICONS = {
   folderPlus: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.500 13.500h5',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   arrange: 'M4 4h6v9H4zM14 4h6v5h-6zM4 17h6v3H4zM14 13h6v7h-6z',
-  sync: 'M7 18a4 4 0 0 1-.500-7.960A6 6 0 0 1 18 11a3.500 3.500 0 0 1-.500 7H7',
+  download: 'M12 4v11M7.500 11 12 15.500 16.500 11M5 20h14',
+  upload: 'M12 16V5M7.500 9 12 4.500 16.500 9M5 20h14',
   check: 'M5 12.500 10 17l9-10',
   offline: 'M4 4l16 16M8 8a5 5 0 0 0-1 10h10M11 6.500A6 6 0 0 1 17.500 11a3.500 3.500 0 0 1 2.500 5',
   x: 'M6 6l12 12M18 6 6 18',
@@ -223,21 +224,6 @@ function showSave() {
   }
   el.setAttribute('aria-label', el.title);
 }
-function showSync(s) {
-  const b = $('#sync');
-  b.hidden = !s?.on;
-  if (b.hidden) return;
-  b.dataset.state = s.state;
-  const when = s.at ? new Date(s.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-  const big = s.too_big?.length ? `. Too large to sync: ${s.too_big.join(', ')}` : '';
-  b.title = s.state === 'error' ? `Not synced: ${s.error}` : s.state === 'running' ? 'Syncing' : `Synced ${when}${big}`;
-  b.setAttribute('aria-label', b.title);
-}
-$('#sync').onclick = async () => {
-  const failed = $('#sync').dataset.state === 'error' && $('#sync').title;
-  try { showSync(await api('POST', '/api/sync', {})); if (failed) toast(failed, null, true); }
-  catch (e) { toast(e.message, null, true); }
-};
 addEventListener('pagehide', () => {
   if (document.activeElement.matches('.draft')) document.activeElement.blur(); // commit a half-typed new point
   for (const d of [...pendingDeletes]) d.commit();
@@ -305,8 +291,7 @@ function keepHeld(data) {
 }
 async function poll() {
   try {
-    const { rev, sync: s } = await api('GET', '/api/rev');
-    showSync(s);
+    const { rev } = await api('GET', '/api/rev');
     offline = false;
     if (rev !== wall.rev) await load();
   } catch { offline = true; }
@@ -1419,6 +1404,52 @@ $('#addBtn').onclick = () => popover($('#sources').hidden);
 $('#empty').onclick = () => popover(true);
 $('#showHidden').onclick = () => { showHidden = !showHidden; $('#showHidden').setAttribute('aria-pressed', showHidden); render(); };
 $('#readerClose').onclick = closeReader;
+
+/* ---------- the workspace as one file ---------- */
+async function busyWith(btn, work) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.classList.add('busy');
+  try { await work(); } catch (e) { toast(e.message, null, true); }
+  btn.disabled = false;
+  btn.classList.remove('busy');
+}
+async function settleSaves() { // what is still being typed belongs in the file, and must not be saved over a restore
+  document.activeElement.blur();
+  for (const d of [...pendingDeletes]) d.commit();
+  for (let i = 0; i < 100 && [...ops.values()].some((o) => !o.dead); i++) {
+    ops.forEach((o) => send(o));
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if ([...ops.values()].some((o) => !o.dead)) throw new Error('Your last changes are not saved yet. Try again in a moment.');
+}
+$('#download').onclick = () => busyWith($('#download'), async () => {
+  await settleSaves();
+  const { url } = await api('POST', '/api/export', {});
+  h('a', { href: url, download: '' }).click();
+});
+const restoreFrom = (file) => busyWith($('#upload'), async () => {
+  await settleSaves();
+  const fresh = !wall.docs.length;
+  const r = await fetch('/api/import', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file })
+    .catch(() => { throw new Error('The workspace could not be sent. Is Paper Wall still running?'); });
+  const n = await r.json();
+  if (!r.ok) throw new Error(n.error);
+  seq++;
+  await load();
+  if (spots.size && (fresh || n.added)) flyTo(fitCam());
+  toast(`Workspace restored: ${n.files} ${n.files === 1 ? 'file' : 'files'}`);
+});
+$('#upload').onclick = () => $('#zip').click();
+$('#zip').onchange = () => { const f = $('#zip').files[0]; $('#zip').value = ''; if (f) restoreFrom(f); };
+addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', (e) => {
+  if (!e.dataTransfer.types.includes('Files')) return;
+  e.preventDefault(); // never let the browser leave the wall for a dropped file
+  const f = e.dataTransfer.files[0];
+  if (f && /\.zip$/i.test(f.name)) restoreFrom(f);
+  else toast('Drop a downloaded workspace here. Add other files by their folder.');
+});
 
 /* ---------- search ---------- */
 let searchTimer, searchSeq = 0, selected = 0;

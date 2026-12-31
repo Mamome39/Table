@@ -31,7 +31,7 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-import sync
+import workspace
 
 ROOT = os.path.dirname(os.path.realpath(__file__))
 WEB = os.path.join(ROOT, "web")
@@ -451,7 +451,7 @@ def quicklook(path, out):
         return False
     with tempfile.TemporaryDirectory(prefix="pw-ql-") as tmp:
         try:
-            run(["/usr/bin/qlmanage", "-t", "-s", str(COVER_W), "-o", tmp, path], timeout=30)
+            run(["/usr/bin/qlmanage", "-t", "-s", str(COVER_W), "-o", tmp, path], timeout=8)  # hangs on types it does not know
         except subprocess.TimeoutExpired:
             return False
         made = [n for n in os.listdir(tmp) if n.endswith(".png")]
@@ -708,7 +708,7 @@ class Wall:
         self.render_locks, self.render_slots = {}, threading.Semaphore(4)
         self.text_cache = {}
         self.stop = threading.Event()
-        self.sync = sync.Sync(self, sys.modules[__name__])
+        self.space = workspace.Workspace(self, sys.modules[__name__])
 
     @property
     def s(self):
@@ -724,7 +724,7 @@ class Wall:
                     d["summary"]["status"] = "queued"
                     self.queue_summary(d["id"])
             self.store.save()
-        for target in (self.convert_loop, self.summary_loop, self.scan_loop, self.sync.loop):
+        for target in (self.convert_loop, self.summary_loop, self.scan_loop):
             threading.Thread(target=target, daemon=True).start()
 
     # -- paths
@@ -816,7 +816,7 @@ class Wall:
             sources = list(self.s["sources"])
             docs = copy.deepcopy(self.s["docs"])
         found = self.walk(sources)
-        fresher = {}  # doc id -> path of a local file edited after a synced version had replaced it
+        fresher = {}  # doc id -> path of a local file edited after a restored version had replaced it
         for i, d in docs.items():
             old = d.get("superseded")
             if old and old["path"] in found:
@@ -863,19 +863,19 @@ class Wall:
                     adopt[p] = i
                     break
 
-        # what no folder here provides comes from the synced workspace
+        # what no folder here provides comes from the library, where restored files live
         listed = {s["path"] for s in sources}
         for i, d in docs.items():
-            if i in claim or d["removed"] or not d.get("lib_hash") or d["source"] not in listed | {sync.LIB}:
+            if i in claim or d["removed"] or not d.get("lib_hash") or d["source"] not in listed | {workspace.LIB}:
                 continue
-            p = self.sync.file(d)
+            p = self.space.file(d)
             try:
                 st = os.stat(p)
                 if d["path"] != p or (d["size"], d["mtime_ns"]) != (st.st_size, st.st_mtime_ns):
                     changed[p] = file_hash(p)
             except OSError:
                 continue
-            claim[i], found[p] = p, (os.path.realpath(p), sync.LIB, st)
+            claim[i], found[p] = p, (os.path.realpath(p), workspace.LIB, st)
 
         dirty, todo = False, []
         with self.lock:
@@ -886,7 +886,7 @@ class Wall:
                     real, source, st = found[p]
                     new = {"path": p, "realpath": real, "source": source, "missing": False, "removed": False,
                            "filename": os.path.basename(p), "ext": os.path.splitext(p)[1][1:].lower()}
-                    if source == sync.LIB:
+                    if source == workspace.LIB:
                         new.update(filename=d["filename"], ext=d["ext"])
                     if i in fresher:
                         d.pop("superseded", None)
@@ -964,7 +964,7 @@ class Wall:
             os.makedirs(out)
             self.text_cache.pop(os.path.join(out, "text.json"), None)
             try:
-                meta = convert(d["path"], d["ext"], out, self.sync.preview(d))
+                meta = convert(d["path"], d["ext"], out, self.space.preview(d))
             except ValueError as e:
                 error = str(e)
             except subprocess.TimeoutExpired:
@@ -1122,7 +1122,7 @@ class Wall:
                        for s in self.s["sources"]]
             docs = [self.public(self.s["docs"][i]) for i in self.s["order"]
                     if not self.s["docs"][i]["removed"]]
-            return copy.deepcopy({"rev": self.s["rev"], "sources": sources, "docs": docs, "sync": self.sync.status()})
+            return copy.deepcopy({"rev": self.s["rev"], "sources": sources, "docs": docs})
 
     def normal_source(self, raw):
         if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
@@ -1305,6 +1305,7 @@ def reorder(current, ids):
 # ---------------------------------------------------------------- HTTP
 
 ROUTES = []
+IMPORT = "/api/import"  # the one route that takes a file instead of JSON
 
 
 def route(method, pattern):
@@ -1324,25 +1325,56 @@ def get_wall(h, w):
 
 @route("GET", r"/api/rev")
 def get_rev(h, w):
-    h.json({"rev": w.s["rev"], "sync": w.sync.status()})
+    h.json({"rev": w.s["rev"]})
 
 
-@route("POST", r"/api/sync")
-def post_sync(h, w):
-    """{} syncs now, {url} connects this machine to a repository, {url: null} disconnects."""
-    if "url" in h.body:
-        if h.body["url"] is None:
-            w.sync.disconnect()
-        else:
-            try:
-                w.sync.connect(text_field(h.body["url"], "address", 1000))
-            except sync.SyncError as e:
-                raise ApiError(400, str(e))
-    elif not w.sync.url:
-        raise ApiError(400, "Syncing is not set up on this machine. Run: wall sync ADDRESS")
-    else:
-        w.sync.request()
-    h.json(w.sync.status())
+@route("POST", r"/api/export")
+def post_export(h, w):
+    try:
+        name = w.space.pack()
+    except workspace.WorkspaceError as e:
+        raise ApiError(409, str(e))
+    h.json({"url": f"/api/export/{name}"})
+
+
+@route("GET", rf"/api/export/{ID}")
+def get_export(h, w, name):
+    path = os.path.join(w.space.tmp, name + ".zip")
+    try:
+        f = open(path, "rb")
+    except OSError:
+        raise ApiError(404, "This download is gone. Start a new one.")
+    with f:
+        h.head(200, "application/zip", os.fstat(f.fileno()).st_size, {
+            "Content-Disposition": f'attachment; filename="paper-wall-{time.strftime("%Y-%m-%d-%H%M")}.zip"', "Cache-Control": "no-store"})
+        shutil.copyfileobj(f, h.wfile, 1 << 20)
+    try:
+        os.unlink(path)  # it holds everything: do not leave a second copy around
+    except OSError:
+        pass
+
+
+@route("POST", IMPORT)
+def post_import(h, w):
+    if not h.upload:
+        raise ApiError(400, "Send a workspace file.")
+    if shutil.disk_usage(w.space.tmp).free < h.upload + 200 * 1024 * 1024:
+        raise ApiError(507, "There is not enough free disk space for this workspace.")
+    fd, path = tempfile.mkstemp(suffix=".upload", dir=w.space.tmp)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            left = h.upload
+            while left:
+                block = h.rfile.read(min(left, 1 << 20))
+                if not block:
+                    raise ApiError(400, "The upload stopped half way. Nothing was changed.")
+                f.write(block)
+                left -= len(block)
+        h.json(w.space.open(path))
+    except workspace.WorkspaceError as e:
+        raise ApiError(400, str(e))
+    finally:
+        os.unlink(path)
 
 
 @route("GET", r"/api/search")
@@ -1631,13 +1663,17 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None and origin not in {"http://" + h for h in ours}:
             raise ApiError(403, "Cross-site request refused.")
-        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
-            raise ApiError(415, "Requests must be JSON.")
+        upload = self.command == "POST" and self.path == IMPORT
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != ("application/zip" if upload else "application/json"):
+            raise ApiError(415, "Send a workspace file." if upload else "Requests must be JSON.")
         if self.headers.get("Transfer-Encoding"):
             raise ApiError(411, "A content length is required.")
         length = self.headers.get("Content-Length", "0")
         if not length.isdigit():
             raise ApiError(400, "Bad content length.")
+        if upload and int(length) <= workspace.MAX_UPLOAD:
+            self.upload = int(length)
+            return
         if int(length) > MAX_BODY:
             raise ApiError(413, "Too much data.")
         try:
@@ -1648,7 +1684,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "Expected a JSON object.")
 
     def handle_any(self):
-        self.started, self.body = False, {}
+        self.started, self.body, self.upload = False, {}, 0
         try:
             self.check()
             path = urlsplit(self.path).path

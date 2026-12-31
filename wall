@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launcher: wall | wall add PATH... | wall sync [ADDRESS|off] | wall stop"""
+"""Launcher: wall | wall add PATH... | wall export [FILE] | wall import FILE | wall stop"""
 import json
 import os
 import shutil
@@ -76,30 +76,41 @@ def add(paths):
     sys.exit(1 if failed else 0)
 
 
-def sync(args):
+def fail(e):
+    sys.exit("wall: " + json.load(e).get("error", e.reason))
+
+
+def export(path):
+    path = os.path.abspath(os.path.expanduser(path or time.strftime("paper-wall-%Y-%m-%d-%H%M.zip")))
+    if os.path.isdir(path):
+        path = os.path.join(path, time.strftime("paper-wall-%Y-%m-%d-%H%M.zip"))
     start()
-    body = {"url": None if args[0] == "off" else args[0]} if args else {}
-    if body.get("url") and os.path.isdir(os.path.expanduser(body["url"])):
-        body["url"] = os.path.abspath(os.path.expanduser(body["url"]))
-    req = urllib.request.Request(URL + "/api/sync", json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
-        opener.open(req, timeout=300).close()
+        req = urllib.request.Request(URL + "/api/export", b"{}", {"Content-Type": "application/json"})
+        with opener.open(req, timeout=1800) as r:
+            url = json.load(r)["url"]
+        with opener.open(URL + url, timeout=600) as r, open(path, "xb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
     except urllib.error.HTTPError as e:
-        sys.exit("wall: " + json.load(e).get("error", e.reason))
-    if args and args[0] == "off":
-        return print("Syncing is off on this machine. The repository is unchanged.")
-    print("syncing...", flush=True)
-    while True:
-        with opener.open(URL + "/api/rev", timeout=30) as r:
-            s = json.load(r)["sync"]
-        if s["state"] != "running":
-            break
-        time.sleep(0.5)
-    if s["state"] == "error":
-        sys.exit("wall: " + s["error"])
-    print("in sync")
-    for name in s["too_big"]:
-        print("too large to sync:", name)
+        fail(e)
+    except OSError as e:
+        sys.exit(f"wall: {e}")
+    print("saved", path)
+
+
+def restore(path):
+    start()
+    try:
+        with open(os.path.expanduser(path), "rb") as f:
+            req = urllib.request.Request(URL + "/api/import", f, {"Content-Type": "application/zip",
+                                                                 "Content-Length": str(os.fstat(f.fileno()).st_size)})
+            with opener.open(req, timeout=1800) as r:
+                n = json.load(r)
+    except urllib.error.HTTPError as e:
+        fail(e)
+    except OSError as e:
+        sys.exit(f"wall: {e}")
+    print(f"restored {n['files']} files, {n['added']} new here")
 
 
 def stop():
@@ -126,12 +137,14 @@ def main():
                 subprocess.run([opener_cmd, URL + "/"], stderr=subprocess.DEVNULL)
     elif args[0] == "add" and len(args) > 1:
         add(args[1:])
-    elif args[0] == "sync" and len(args) <= 2:
-        sync(args[1:])
+    elif args[0] == "export" and len(args) <= 2:
+        export(args[1] if len(args) == 2 else None)
+    elif args[0] == "import" and len(args) == 2:
+        restore(args[1])
     elif args == ["stop"]:
         stop()
     else:
-        sys.exit("usage: wall | wall add PATH... | wall sync [ADDRESS|off] | wall stop")
+        sys.exit("usage: wall | wall add PATH... | wall export [FILE] | wall import FILE | wall stop")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 A local research workspace. Every source file is a column on one wall: cover on top, key points under it,
 then clips (cropped parts of pages) that you draw and type over. Originals are NEVER modified, moved or renamed.
 
-Runs on macOS and Linux: Python 3.10+ (stdlib only), poppler, Chrome or Chromium, git for syncing.
+Runs on macOS and Linux: Python 3.10+ (stdlib only), poppler, Chrome or Chromium.
 On Linux also ImageMagick for images and, optionally, LibreOffice. On macOS sips, textutil and qlmanage do those jobs.
 
 ## Files (owner)
@@ -108,10 +108,12 @@ with handwriting over it. Minimal UI: icons over words, no hint text; every icon
   Alt+arrows move, Alt+Shift+left/right resize.
 - Doc also has pos:{x,y,w}|null and cover:bool. The camera is per browser (localStorage).
 
-## Workspace sync (2026-12-31)
-- sync.py keeps data/workspace (a git work tree) equal on every machine through a private repository. Its header lists the files.
-- Merging is three-way and per item (point, clip, stroke, text box). When both sides rewrote the same note, both texts are kept.
-  Edited beats deleted. Same file added on two machines: one document. Local originals are never written.
-- Previews of non-PDFs are shared, because each system converts them differently and clips must line up.
-- POST /api/sync {} | {url} | {url:null}; /api/wall and /api/rev carry sync:{on,state,error,at,too_big}.
-- Public GitHub repositories are refused. Not shared: sources, paths, caches, the camera.
+## Workspace file (2026-12-31)
+- workspace.py packs the wall into one zip and merges such a zip back in. Its header lists the contents.
+- Merging is three-way and per item (point, clip, stroke, text box), against the newest download both walls know (data/exchanges).
+  Two rewrites of one note are both kept. Edited beats deleted. The same file added on two machines becomes one document.
+- A download this wall already contains is a backup: what is gone comes back, newer work stays.
+- Documents that come in live in data/library; local originals are never written. data/state-before-restore.json is the wall before.
+- Previews of non-PDFs travel along, because each system converts them differently and clips must line up.
+- Everything in a zip is checked (shape, ids, hashes, space) before anything changes; members nobody names are ignored.
+- POST /api/export {} -> {url}, GET url once; POST /api/import with the zip as body (application/zip) -> {files, added}.

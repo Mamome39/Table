@@ -3,9 +3,9 @@
 cd "$(dirname "$0")" || exit 1
 logs=$(mktemp -d); pids=()
 groups=("test_paper_wall.Formats"
-        "test_paper_wall.Units test_paper_wall.Quotes test_sync.Merge test_sync.Trouble"
+        "test_paper_wall.Units test_paper_wall.Quotes test_workspace.Merge test_workspace.Trouble"
         "test_paper_wall.Sources test_paper_wall.Security test_paper_wall.State test_paper_wall.Regressions test_paper_wall.Launcher"
-        "test_paper_wall.Points" "test_sync.Work")
+        "test_paper_wall.Points" "test_workspace.Work")
 for g in "${groups[@]}"; do python3 -m unittest $g > "$logs/${#pids[@]}" 2>&1 & pids+=($!); done
 bad=0
 note() {  # on GitHub, show failures on the run page too

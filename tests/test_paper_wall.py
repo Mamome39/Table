@@ -83,8 +83,7 @@ class Server:
     def __init__(self, data, ask):
         self.data, self.port = data, free_port()
         self.env = dict(os.environ, PAPER_WALL_DATA=data, PAPER_WALL_PORT=str(self.port),
-                        PAPER_WALL_ASK=ask, PAPER_WALL_SCAN="0.3", PAPER_WALL_SYNC_QUIET="0.3",
-                        PAPER_WALL_SYNC_EVERY="3600")
+                        PAPER_WALL_ASK=ask, PAPER_WALL_SCAN="0.3")
         self.proc = None
 
     def start(self):

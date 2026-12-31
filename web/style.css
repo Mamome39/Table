@@ -51,8 +51,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 #pct:hover { background: var(--accent-soft); color: var(--ink); }
 #save { display: inline-flex; align-items: center; color: var(--muted); width: 30px; justify-content: center; }
 #save button { color: var(--bad); }
-#sync[data-state="running"] svg { animation: pulse 1.2s ease-in-out infinite; }
-#sync[data-state="error"] { color: var(--bad); }
+.icon.busy svg { animation: pulse 1.2s ease-in-out infinite; }
 #save.saving { opacity: .5; }
 .pop { right: 12px; width: min(460px, 92vw); padding: 10px; }
 .pop form { display: flex; gap: 6px; }

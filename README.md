@@ -7,34 +7,31 @@ cut out of its pages that you can draw and write on. Everything runs on your own
 
 | | macOS | Debian / Ubuntu |
 |---|---|---|
-| Needed | `brew install poppler`, Google Chrome | `sudo apt install python3 git poppler-utils imagemagick` and Chrome or Chromium |
+| Needed | `brew install poppler`, Google Chrome | `sudo apt install python3 poppler-utils imagemagick` and Chrome or Chromium |
 | Better Word previews | built in | `sudo apt install libreoffice-writer` |
 | Summaries (optional) | [Ollama](https://ollama.com), then `ollama pull qwen3:8b` | the same |
 
 Python 3.10 or newer, nothing from pip.
 
-    git clone https://github.com/Mamome39/Table.git paper-wall
-    cd paper-wall
+Download or clone this repository, then in its folder:
+
     ./wall                  # start and open http://127.0.0.1:8770/
     ./wall add PATH...      # show files, folders or symlinks; folders are watched
     ./wall stop
 
 Your files are only ever read. Notes, clips and layout live in `data/`, which git ignores.
 
-## The same workspace on several machines
+## Taking your workspace with you
 
-Make an empty **private** repository (not this one), then on each machine:
+The **download** button saves the whole workspace as one zip: the documents, their cards and places, notes, clips, ink and summaries.
+On another machine, click **restore** and pick that zip, or drop it on the wall. That machine needs none of your folders.
 
-    ./wall sync git@github.com:YOU/my-wall.git
-
-From then on it syncs by itself: about 15 seconds after a change, and every 2 minutes to pick up changes from elsewhere.
-The cloud button shows the state and syncs now when clicked; `./wall sync` does the same, `./wall sync off` disconnects.
-
-- The documents travel too, along with cards, notes, clips, ink and summaries. The other machine needs no copy of your folders.
-- You can work offline on both. Changes are merged item by item; if both rewrote the same note, both versions are kept.
-- A file changed on both machines between two syncs: the version of the machine that syncs last is shown, the other stays in the git history.
-- Files over 95 MB are not sent (GitHub refuses them). Each machine needs its own git access to the private repository.
-- Public GitHub repositories are refused. On other hosts, check the visibility yourself.
+- Restoring never wipes a wall. Work from both sides is combined, so you can carry the zip back and forth. If both rewrote the
+  same note, both versions are kept.
+- An older download brings back what has been deleted since, and leaves newer work in place.
+- If a document itself was changed on both machines, the wall you restore onto keeps its own version.
+- The zip has no passwords, accounts or folder paths in it, but it does hold your documents and notes: share it accordingly.
+- From a terminal: `./wall export [FILE]` and `./wall import FILE`.
 
 ## Using it
 
