@@ -517,11 +517,11 @@ class Units(unittest.TestCase):
                 f.write('#!/bin/sh\n[ -e "$0.ran" ] || { touch "$0.ran"; echo boom >&2; exit 1; }\n'
                         'for a; do case "$a" in --print-to-pdf=*) echo pdf > "${a#*=}";; esac; done\n')
             os.chmod(fake, 0o755)
-            real, server.CHROME = server.CHROME, fake
+            real, server.CHROME, server.TMP = (server.CHROME, server.TMP), fake, tmp
             try:
                 server.chrome_pdf("x", out, tmp)
             finally:
-                server.CHROME = real
+                server.CHROME, server.TMP = real
             self.assertTrue(os.path.getsize(out))
 
 
